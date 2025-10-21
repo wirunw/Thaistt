@@ -1,0 +1,314 @@
+# Save the updated Thai STT web app (with real-time interim text) as an HTML file
+html_code = r"""<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ถอดเสียงภาษาไทย – Thai STT (Web Speech API)</title>
+  <style>
+    :root{--bg:#0f172a;--card:#111827;--muted:#94a3b8;--primary:#22c55e;--danger:#ef4444;--text:#e5e7eb}
+    *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,'Noto Sans',"Apple Color Emoji","Segoe UI Emoji";background:var(--bg);color:var(--text)}
+    header{padding:20px 24px;border-bottom:1px solid #1f2937;background:rgba(17,24,39,.6);backdrop-filter:saturate(180%) blur(8px);position:sticky;top:0;z-index:10}
+    .wrap{max-width:1000px;margin:0 auto;padding:20px}
+    .card{background:var(--card);border:1px solid #1f2937;border-radius:16px;padding:16px}
+    h1{margin:0;font-size:20px;font-weight:700}
+    .row{display:flex;gap:12px;flex-wrap:wrap}
+    .controls{display:flex;flex-wrap:wrap;gap:8px}
+    button,select{appearance:none;border:1px solid #1f2937;background:#0b1220;color:var(--text);padding:10px 14px;border-radius:12px;font-weight:600;cursor:pointer}
+    button[disabled]{opacity:.5;cursor:not-allowed}
+    .primary{background:linear-gradient(180deg,#16a34a,#15803d);border-color:#065f46}
+    .danger{background:linear-gradient(180deg,#ef4444,#b91c1c);border-color:#7f1d1d}
+    .muted{background:#0b1220}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border-radius:999px;border:1px solid #1f2937;background:#0b1220;color:var(--muted);font-size:12px}
+    .area{min-height:360px;max-height:60vh;overflow:auto;padding:16px;border-radius:12px;background:#0b1220;border:1px solid #1f2937;line-height:1.7;font-size:18px}
+    .kpi{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+    .kpi .card{padding:10px 12px;border-radius:10px}
+    .hint{color:var(--muted);font-size:13px}
+    footer{color:#94a3b8;font-size:12px;margin:18px 0;text-align:center}
+    .badge{font-size:12px;padding:4px 8px;border-radius:999px;background:#0b1220;border:1px solid #1f2937;color:var(--muted)}
+    .toast{position:fixed;bottom:16px;right:16px;background:#0b1220;border:1px solid #1f2937;padding:10px 12px;border-radius:12px;opacity:0;transform:translateY(10px);transition:all .25s}
+    .toast.show{opacity:1;transform:translateY(0)}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .live{opacity:.75;font-style:italic;border-bottom:1px dotted #374151;padding-bottom:1px}
+    .ghost{opacity:.6}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap row" style="align-items:center; justify-content:space-between">
+      <h1>ถอดเสียงภาษาไทย (Beta) – Web Speech API</h1>
+      <div class="pill" id="supportInfo">ตรวจสอบความพร้อม…</div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card" aria-labelledby="controlsTitle">
+      <h2 id="controlsTitle" class="sr-only">แผงควบคุม</h2>
+      <div class="row" style="align-items:flex-end">
+        <div style="flex:1 1 260px">
+          <label class="hint">ภาษา (Language)</label><br />
+          <select id="lang">
+            <option value="th-TH" selected>ไทย (th-TH)</option>
+            <option value="en-US">English (en-US)</option>
+            <option value="zh-TW">中文（台灣）(zh-TW)</option>
+            <option value="zh-CN">中文（中国）(zh-CN)</option>
+            <option value="ja-JP">日本語 (ja-JP)</option>
+          </select>
+        </div>
+        <div>
+          <label class="hint">โหมด</label><br />
+          <select id="mode">
+            <option value="continuous" selected>ต่อเนื่อง (continuous)</option>
+            <option value="push">กดค้าง/ปล่อยพูดเป็นช่วง (push to talk)</option>
+          </select>
+        </div>
+        <div>
+          <label class="hint">ตั้งค่า</label><br />
+          <label class="badge"><input type="checkbox" id="autoPunc" checked /> เว้นวรรค/วรรคตอนอัตโนมัติ</label>
+          <label class="badge"><input type="checkbox" id="interim" checked /> แสดงผลชั่วคราว (interim)</label>
+        </div>
+        <div class="controls" style="margin-left:auto">
+          <button class="primary" id="startBtn">เริ่มพูด</button>
+          <button class="muted" id="pauseBtn" disabled>พัก</button>
+          <button class="danger" id="stopBtn" disabled>หยุด</button>
+          <button class="muted" id="clearBtn">ล้างข้อความ</button>
+          <button class="muted" id="copyBtn">คัดลอก</button>
+          <button class="muted" id="downloadBtn">ดาวน์โหลด .txt</button>
+        </div>
+      </div>
+      <p class="hint" style="margin-top:8px">คำสั่งเสียง (ไทย): “ขึ้นบรรทัดใหม่”, “จุด”, “จุลภาค”, “เครื่องหมายคำถาม”, “ยิ้ม”</p>
+    </section>
+
+    <section class="card" style="margin-top:14px" aria-labelledby="outputTitle">
+      <h2 id="outputTitle" class="sr-only">ผลลัพธ์ข้อความ</h2>
+      <div id="output" class="area" contenteditable="true" spellcheck="false" aria-label="พื้นที่ผลลัพธ์"></div>
+      <div class="hint" style="margin-top:8px" aria-live="polite" aria-atomic="true">
+        กำลังแปลง (real‑time): <span id="interimLine" class="live"></span>
+      </div>
+      <div class="kpi">
+        <div class="card"><span class="hint">คำทั้งหมด:</span> <strong id="wordCount">0</strong></div>
+        <div class="card"><span class="hint">อักขระ:</span> <strong id="charCount">0</strong></div>
+        <div class="card"><span class="hint">สถานะ:</span> <strong id="status">พร้อม</strong></div>
+        <div class="card"><span class="hint">บันทึกอัตโนมัติ:</span> <strong id="autosave">กำลังทำงาน</strong></div>
+      </div>
+    </section>
+
+    <footer>
+      สร้างเพื่อการทดลอง | เบราว์เซอร์ที่แนะนำ: Chrome / Edge (เดสก์ท็อป / แอนดรอยด์) – iOS Safari ยังไม่รองรับ Web Speech API แบบเดียวกัน
+    </footer>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // --- Feature detection ---
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const hasAPI = !!SpeechRecognition;
+    const supportInfo = document.getElementById('supportInfo');
+    supportInfo.textContent = hasAPI ? 'พร้อมใช้งาน: Web Speech API' : 'ไม่รองรับ Web Speech API ในเบราว์เซอร์นี้';
+    if(!hasAPI){ supportInfo.style.color = '#fca5a5'; }
+
+    // --- Elements ---
+    const out = document.getElementById('output');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const statusEl = document.getElementById('status');
+    const wordCountEl = document.getElementById('wordCount');
+    const charCountEl = document.getElementById('charCount');
+    const autosaveEl = document.getElementById('autosave');
+    const interimToggle = document.getElementById('interim');
+    const autoPuncToggle = document.getElementById('autoPunc');
+    const langSel = document.getElementById('lang');
+    const modeSel = document.getElementById('mode');
+    const toast = document.getElementById('toast');
+    const interimLine = document.getElementById('interimLine');
+
+    // --- Persistence ---
+    const STORAGE_KEY = 'thai-stt-transcript-v1';
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if(saved){ out.innerText = saved; updateKPI(); }
+
+    function save(){ localStorage.setItem(STORAGE_KEY, out.innerText); }
+    let autosaveTimer = setInterval(()=>{ save(); autosaveEl.textContent = 'กำลังทำงาน'; }, 2000);
+
+    function showToast(msg){ toast.textContent = msg; toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'), 1800); }
+
+    function updateKPI(){
+      const t = out.innerText || '';
+      const words = t.trim() ? t.trim().split(/\\s+/).length : 0;
+      wordCountEl.textContent = words;
+      charCountEl.textContent = t.length;
+    }
+
+    out.addEventListener('input', updateKPI);
+
+    // --- Recognition setup ---
+    let recog = null;
+    let recognizing = false;
+    let paused = false;
+    let interimBuffer = '';
+
+    function buildRecog(){
+      if(!hasAPI) return null;
+      const r = new SpeechRecognition();
+      r.lang = langSel.value || 'th-TH';
+      r.continuous = true; // เราจัดการเองด้วย mode
+      r.interimResults = interimToggle.checked;
+      return r;
+    }
+
+    function applyVoiceCommands(text){
+      // คำสั่งเสียงพื้นฐานภาษาไทย
+      const map = [
+        {re: /(ขึ้นบรรทัดใหม่|ขึ้น\\s?บรรทัด\\s?ใหม่|ขึ้น\\s?บรรทัด)/gi, rep: '\\n'},
+        {re: /(ยิ้ม|หน้ายิ้ม|smile|smiley)/gi, rep: ' 🙂 '},
+        {re: /(จุด|full\\s?stop|period)/gi, rep: '。'},
+        {re: /(จุลภาค|เว้นวรรค|comma)/gi, rep: '、'},
+        {re: /(เครื่องหมายคำถาม|คำถาม|question\\s?mark)/gi, rep: '？'},
+        {re: /(เครื่องหมายอัศเจรีย์|อัศเจรีย์|ตกใจ|exclamation)/gi, rep: '！'}
+      ];
+      let out = text;
+      for(const m of map){ out = out.replace(m.re, m.rep); }
+      return out;
+    }
+
+    function smartPunctuation(text){
+      if(!autoPuncToggle.checked) return text;
+      // เพิ่มช่องว่างระหว่างตัวเลข/ภาษาอังกฤษกับไทยเล็กน้อยและวรรคตอนพื้นฐาน
+      let s = text.replace(/([a-zA-Z0-9])([ก-๙])/g, '$1 $2').replace(/([ก-๙])([a-zA-Z0-9])/g, '$1 $2');
+      // เว้นวรรคก่อนสัญลักษณ์เอเชีย
+      s = s.replace(/\\s*(。|、|！|？)/g, '$1 ');
+      // ตัดช่องว่างซ้ำ
+      s = s.replace(/\\s{2,}/g, ' ');
+      return s;
+    }
+
+    function start(){
+      if(recognizing) return;
+      recog = buildRecog();
+      if(!recog){ showToast('เบราว์เซอร์ไม่รองรับ Web Speech API'); return; }
+      recognizing = true; paused = false; interimBuffer = '';
+      interimLine.textContent = ''; // clear preview
+      statusEl.textContent = 'กำลังฟัง…';
+      startBtn.disabled = true; pauseBtn.disabled = false; stopBtn.disabled = false;
+
+      const pushMode = modeSel.value === 'push';
+      if(pushMode){ showToast('โหมดกดค้าง/ปล่อย: กด “พัก” เพื่อหยุดชั่วคราว'); }
+
+      recog.onresult = (event)=>{
+        let finalChunk = '';
+        interimBuffer = '';
+        for(let i=event.resultIndex;i<event.results.length;i++){
+          const res = event.results[i];
+          const transcript = res[0].transcript;
+          if(res.isFinal){ finalChunk += transcript; } else { interimBuffer += transcript; }
+        }
+        if(interimToggle.checked && interimBuffer){
+          // แสดงตัวอย่างข้อความ real-time
+          const preview = smartPunctuation(applyVoiceCommands(interimBuffer));
+          interimLine.textContent = preview;
+          document.title = '…กำลังจด: ' + interimBuffer.slice(0,24);
+        } else {
+          interimLine.textContent = '';
+          document.title = 'ถอดเสียงภาษาไทย – Thai STT';
+        }
+        if(finalChunk){
+          let text = finalChunk;
+          text = applyVoiceCommands(text);
+          text = smartPunctuation(text);
+          // เพิ่มช่องว่างอัตโนมัติถ้ายังไม่มี
+          const needsSpace = out.innerText && !out.innerText.endsWith('\\n') && !out.innerText.endsWith(' ');
+          out.innerText += (needsSpace? ' ': '') + text;
+          interimLine.textContent = ''; // เคลียร์ preview เมื่อได้ผลลัพธ์จริง
+          updateKPI();
+          save();
+          // auto scroll to bottom
+          out.scrollTop = out.scrollHeight;
+        }
+      };
+
+      recog.onerror = (e)=>{
+        const msg = e.error || 'unknown';
+        let human = 'เกิดข้อผิดพลาด: ' + msg;
+        if(msg==='no-speech') human = 'ไม่ได้ยินเสียงพูด ลองพูดใกล้ไมค์ขึ้น';
+        if(msg==='audio-capture') human = 'ไม่พบไมโครโฟน หรือสิทธิ์ไมค์ถูกปิด';
+        if(msg==='not-allowed') human = 'ถูกปฏิเสธสิทธิ์ไมโครโฟน ตรวจสอบการอนุญาตของเบราว์เซอร์';
+        showToast(human); statusEl.textContent = 'ผิดพลาด';
+      };
+
+      recog.onend = ()=>{
+        if(paused){ statusEl.textContent = 'พัก'; return; }
+        if(!recognizing){ statusEl.textContent = 'หยุดแล้ว'; return; }
+        // auto-restart (สำหรับโหมดต่อเนื่อง)
+        if(modeSel.value === 'continuous'){
+          recog.start();
+        } else {
+          recognizing = false; startBtn.disabled = false; pauseBtn.disabled = true; stopBtn.disabled = true;
+          statusEl.textContent = 'พร้อม';
+        }
+      };
+
+      try{ recog.start(); } catch(err){ /* บางครั้ง start ซ้ำจะ throw */ }
+    }
+
+    function pause(){
+      if(!recognizing) return;
+      paused = true; statusEl.textContent = 'พัก';
+      interimLine.textContent = ''; // clear interim while paused
+      try{ recog.stop(); } catch(e){}
+      startBtn.disabled = false; pauseBtn.disabled = true;
+    }
+
+    function stop(){
+      recognizing = false; paused = false;
+      try{ recog.stop(); } catch(e){}
+      statusEl.textContent = 'หยุดแล้ว';
+      interimLine.textContent = ''; // clear interim when stopped
+      startBtn.disabled = false; pauseBtn.disabled = true; stopBtn.disabled = true;
+      document.title = 'ถอดเสียงภาษาไทย – Thai STT';
+    }
+
+    function clearText(){ out.innerText = ''; interimLine.textContent=''; updateKPI(); save(); }
+
+    async function copyText(){
+      try{ await navigator.clipboard.writeText(out.innerText); showToast('คัดลอกแล้ว'); } catch(e){ showToast('คัดลอกไม่สำเร็จ'); }
+    }
+
+    function download(){
+      const blob = new Blob([out.innerText], {type:'text/plain;charset=utf-8'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `transcript-${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.txt`;
+      a.click(); URL.revokeObjectURL(a.href);
+    }
+
+    // --- Event wiring ---
+    startBtn.addEventListener('click', start);
+    pauseBtn.addEventListener('click', pause);
+    stopBtn.addEventListener('click', stop);
+    clearBtn.addEventListener('click', clearText);
+    copyBtn.addEventListener('click', copyText);
+    downloadBtn.addEventListener('click', download);
+
+    langSel.addEventListener('change', ()=>{ if(recognizing){ stop(); start(); } });
+    interimToggle.addEventListener('change', ()=>{ if(recognizing){ stop(); start(); } });
+    modeSel.addEventListener('change', ()=>{ if(recognizing){ stop(); start(); } });
+
+    // 快捷键 / Shortcuts
+    window.addEventListener('keydown', (e)=>{
+      if(e.key.toLowerCase()===' ' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); recognizing? pause(): start(); }
+      if(e.key==='Escape'){ stop(); }
+    });
+
+    // iOS guard
+    if(/(iPad|iPhone|iPod)/.test(navigator.userAgent)){ showToast('iOS Safari ยังไม่รองรับ Web Speech API แบบนี้'); }
+  </script>
+</body>
+</html>"""
+with open("/mnt/data/thai-stt.html", "w", encoding="utf-8") as f:
+    f.write(html_code)
+"/mnt/data/thai-stt.html"
