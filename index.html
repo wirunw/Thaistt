@@ -300,16 +300,27 @@
 
       recog.onend = ()=>{
         clearTimeout(chunkGuardTimer);
-        if(paused){ statusEl.textContent = 'พัก'; return; }
-        if(!recognizing){ statusEl.textContent = 'หยุดแล้ว'; return; }
+        if (paused) {
+          recognizing = false;
+          statusEl.textContent = 'พัก';
+          return;
+        }
+        if (!recognizing) {
+          statusEl.textContent = 'หยุดแล้ว';
+          return;
+        }
 
-        if(modeSel.value === 'continuous'){
+        if (modeSel.value === 'continuous') {
+          recognizing = false;
           clearTimeout(restartTimer);
-          restartTimer = setTimeout(()=>{
-            try{ start(); }catch(e){}
+          restartTimer = setTimeout(() => {
+            try { start(); } catch (e) {}
           }, RESTART_DELAY_MS);
         } else {
-          recognizing = false; startBtn.disabled = false; pauseBtn.disabled = true; stopBtn.disabled = true;
+          recognizing = false;
+          startBtn.disabled = false;
+          pauseBtn.disabled = true;
+          stopBtn.disabled = true;
           statusEl.textContent = 'พร้อม';
         }
       };
